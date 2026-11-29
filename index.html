@@ -9,6 +9,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;900&family=Heebo:wght@300;400;500;700&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <style>
 :root{--bg:#0a0a0b;--ink:#f4f1ea;--mute:#8f8b84;--gold:#e3b866;--line:rgba(244,241,234,.12);--serif:"Frank Ruhl Libre",serif}
@@ -18,6 +21,7 @@ body{background:var(--bg);color:var(--ink);font-family:Heebo,system-ui,sans-seri
 button,input,select{font:inherit;color:inherit;background:none;border:0}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+[hidden]{display:none!important}
 .admin-only{display:none!important}.admin .admin-only{display:inline-flex!important}
 
 /* HERO */
@@ -171,14 +175,27 @@ footer button{color:var(--mute);margin-inline-start:16px}footer button:hover{col
   <input id="up-c" placeholder="כותרת (אופציונלי)"><select id="up-k"></select>
   <div class="row"><button class="btn gold" id="up-go">העלה</button><button class="btn" data-close>ביטול</button></div></div></div>
 <div class="m" id="m-qr"><div class="card"><h3>הגלריה בנייד</h3><p>סרקו כדי לפתוח</p><div id="qr"></div><button class="btn" data-close style="width:100%;justify-content:center">סגור</button></div></div>
+<div class="m" id="m-login"><div class="card"><h3>כניסת ניהול</h3><p>התחברות עם חשבון Firebase</p>
+  <input id="lg-e" type="email" placeholder="אימייל" autocomplete="username"><input id="lg-p" type="password" placeholder="סיסמה" autocomplete="current-password">
+  <div class="row"><button class="btn gold" id="lg-go">התחבר</button><button class="btn" data-close>ביטול</button></div></div></div>
 <div id="toast" role="status"></div>
 
 <script type="module">
-import { createClient } from "https://esm.sh/@base44/sdk";
-
-// After `npx base44 link --create`, copy the app id from base44/.app.jsonc
-const base44Id = "YOUR_APP_ID";
-const base44 = createClient({ appId: base44Id });
+const CLOUD_NAME = "nwbkr2gq", UPLOAD_PRESET = "carsssss";
+firebase.initializeApp({
+  apiKey: "AIzaSyCqjcsLYjTxTNVc-Aex3Fcs7ttbDq0KwDs",
+  authDomain: "cars-e3c62.firebaseapp.com",
+  databaseURL: "https://cars-e3c62-default-rtdb.firebaseio.com",
+  projectId: "cars-e3c62",
+  storageBucket: "cars-e3c62.firebasestorage.app",
+  messagingSenderId: "677300977724",
+  appId: "1:677300977724:web:7347c01cc0e6969446c339",
+  measurementId: "G-8TH47ESYC2"
+});
+const db = firebase.database(), auth = firebase.auth();
+// Cloudinary on-the-fly optimisation (keeps aspect ratio, auto format/quality)
+const cdn = (u, t) => u && u.includes("/upload/") ? u.replace("/upload/", "/upload/" + t + "/") : u;
+const small = u => cdn(u, "w_800,f_auto,q_auto"), big = u => cdn(u, "w_2000,f_auto,q_auto");
 const WA = "https://wa.me/972549495729?text=" + encodeURIComponent("אהלן דוד! 📸 אשמח לפרטים ומחירים לצילום.");
 const CATS = { SPORT: "ספורט", LUXURY: "יוקרה", BIKES: "אופנועים" };
 const $ = s => document.querySelector(s);
@@ -206,29 +223,21 @@ let st; $("#q").addEventListener("input", e => { clearTimeout(st); st = setTimeo
 $("#sort").addEventListener("change", e => { sort = e.target.value; render() });
 $("#more").onclick = () => { shown += 30; render() };
 
-/* data (Base44 entities) */
+/* data (Firebase Realtime Database - same "images" node as the old site) */
 $("#grid").innerHTML = '<div class="sk"></div>'.repeat(6);
-async function load() {
-  if (base44Id === "YOUR_APP_ID") { $("#grid").innerHTML = '<div class="empty">חסר App ID: החלף YOUR_APP_ID בקוד במזהה מתוך base44/.app.jsonc</div>'; return }
-  try {
-    imgs = await base44.entities.GalleryImage.filter({}, "-created_date", 500);
-  } catch (e) {
-    console.error("GalleryImage load failed:", e);
-    $("#grid").innerHTML = '<div class="empty">שגיאה בטעינת הגלריה<br><small dir="ltr">' + String(e?.message || e).slice(0, 160).replace(/</g, "&lt;") + '</small></div>';
-    return;
-  }
-  likeCount = new Map(); mine = new Map();
-  try {
-    const l = await base44.entities.GalleryLike.filter({}, "-created_date", 5000);
-    l.forEach(x => { likeCount.set(x.image_id, (likeCount.get(x.image_id) || 0) + 1); if (x.voter === voter) mine.set(x.image_id, x.id) });
-  } catch (e) { console.warn("GalleryLike load failed (likes disabled):", e) }
+try { JSON.parse(localStorage.getItem("liked") || "[]").forEach(id => mine.set(id, true)) } catch { }
+db.ref("images").on("value", snap => {
+  imgs = []; likeCount = new Map();
+  Object.entries(snap.val() || {}).forEach(([id, it]) => {
+    if (!it || !it.url) return;
+    imgs.push({ id, url: it.url, caption: String(it.caption || ""), category: it.category || "SPORT", ts: +it.timestamp || 0 });
+    likeCount.set(id, +it.likes || 0);
+  });
+  imgs.sort((a, b) => b.ts - a.ts);
   render();
-}
-let lt; const reload = () => { clearTimeout(lt); lt = setTimeout(load, 300) };
-try { base44.entities.GalleryImage.subscribe(reload); base44.entities.GalleryLike.subscribe(reload) } catch { }
-try { const u = await base44.auth.me(); isAdmin = u?.role === "admin" } catch { }
-document.body.classList.toggle("admin", isAdmin);
-$("#b-login").style.display = isAdmin ? "none" : "";
+}, err => { console.error(err); $("#grid").innerHTML = '<div class="empty">שגיאה בטעינת הגלריה</div>' });
+function load() { }
+auth.onAuthStateChanged(u => { isAdmin = !!u; document.body.classList.toggle("admin", isAdmin); $("#b-login").style.display = isAdmin ? "none" : "" });
 
 /* render */
 const likes = i => likeCount.get(i.id) || 0;
@@ -242,13 +251,13 @@ function render() {
   $("#st-n").textContent = imgs.length;
   $("#st-l").textContent = [...likeCount.values()].reduce((a, b) => a + b, 0);
   const hero = [...imgs].sort((a, b) => likes(b) - likes(a))[0];
-  if (hero) { const h = $("#hero-bg"); h.style.backgroundImage = `url("${hero.url}")`; h.classList.add("on") }
+  if (hero) { const h = $("#hero-bg"); h.style.backgroundImage = `url("${big(hero.url)}")`; h.classList.add("on") }
 }
 function tile(it, idx) {
   const d = mk("figure", "ph"); d.style.animationDelay = Math.min(idx, 12) * 40 + "ms"; d.tabIndex = 0;
-  const im = new Image(); im.loading = "lazy"; im.decoding = "async"; im.alt = it.caption || ""; im.src = it.url; im.onload = () => im.classList.add("ok");
+  const im = new Image(); im.loading = "lazy"; im.decoding = "async"; im.alt = it.caption || ""; im.src = small(it.url); im.onload = () => im.classList.add("ok");
   const x = mk("button", "x"); x.textContent = "×"; x.setAttribute("aria-label", "מחק");
-  x.onclick = async e => { e.stopPropagation(); if (confirm("למחוק את התמונה?")) { try { await base44.entities.GalleryImage.delete(it.id); toast("נמחקה"); load() } catch { toast("אין הרשאה") } } };
+  x.onclick = async e => { e.stopPropagation(); if (confirm("למחוק את התמונה?")) { try { await db.ref("images/" + it.id).remove(); toast("נמחקה") } catch { toast("אין הרשאה") } } };
   const cp = mk("figcaption", "cp"), s = mk("span"); s.textContent = it.caption || "";
   const lk = mk("button", "lk" + (mine.has(it.id) ? " on" : "")); lk.textContent = "♥ " + likes(it);
   lk.onclick = e => { e.stopPropagation(); toggleLike(it) };
@@ -257,26 +266,25 @@ function tile(it, idx) {
   return d;
 }
 
-/* likes: one GalleryLike row per voter */
+/* likes: atomic counter, one per device (toggle) */
 async function toggleLike(it) {
-  try {
-    if (mine.has(it.id)) await base44.entities.GalleryLike.delete(mine.get(it.id));
-    else await base44.entities.GalleryLike.create({ image_id: it.id, voter });
-    load();
-  } catch (e) { console.error(e); toast("לא הצלחנו לשמור לייק") }
+  const on = mine.has(it.id);
+  on ? mine.delete(it.id) : mine.set(it.id, true);
+  try { localStorage.setItem("liked", JSON.stringify([...mine.keys()])) } catch { }
+  db.ref("images/" + it.id + "/likes").transaction(n => Math.max(0, (n || 0) + (on ? -1 : 1))).catch(() => toast("לא הצלחנו לשמור לייק"));
 }
 
 /* lightbox */
 function show(i) { cur = i; paint(); open("#lb") }
 function paint() {
   const it = view[cur]; if (!it) return;
-  $("#lb-i").src = it.url; $("#lb-i").alt = it.caption || "";
+  $("#lb-i").src = big(it.url); $("#lb-i").alt = it.caption || "";
   $("#lb-t").textContent = it.caption || "";
   $("#lb-m").textContent = `${CATS[it.category] || ""} · ${cur + 1}/${view.length}`;
   $("#lb-l").textContent = "♥ " + likes(it); $("#lb-l").style.color = mine.has(it.id) ? "#ff6b5e" : "";
   $("#prev").style.visibility = cur > 0 ? "visible" : "hidden";
   $("#next").style.visibility = cur < view.length - 1 ? "visible" : "hidden";
-  [view[cur + 1], view[cur - 1]].forEach(x => x && (new Image().src = x.url));
+  [view[cur + 1], view[cur - 1]].forEach(x => x && (new Image().src = big(x.url)));
 }
 const step = d => { const n = cur + d; if (n >= 0 && n < view.length) { cur = n; paint() } };
 $("#prev").onclick = () => step(-1); $("#next").onclick = () => step(1);
@@ -295,9 +303,12 @@ $("#lb").addEventListener("touchend", e => { const dx = e.changedTouches[0].clie
 // refresh lightbox after reload
 const _r = render; render = function () { _r(); if ($("#lb").classList.contains("on")) paint() };
 
-/* auth + upload (Base44 auth + Core.UploadFile) */
-$("#b-login").onclick = () => base44.auth.loginWithProvider("google");
-$("#b-out").onclick = async () => { try { await base44.auth.logout() } catch { } location.reload() };
+/* auth (Firebase Auth) + upload (Cloudinary -> Firebase) */
+$("#b-login").onclick = () => open("#m-login");
+$("#lg-go").onclick = () => auth.signInWithEmailAndPassword($("#lg-e").value.trim(), $("#lg-p").value)
+  .then(() => { $("#m-login").classList.remove("on"); $("#lg-p").value = ""; toast("התחברת כאדמין") })
+  .catch(() => toast("פרטי התחברות שגויים"));
+$("#b-out").onclick = () => auth.signOut().then(() => toast("התנתקת"));
 $("#b-up").onclick = () => $("#file").click();
 $("#file").onchange = e => { files = [...e.target.files]; e.target.value = ""; if (!files.length) return; $("#up-n").textContent = files.length + " תמונות נבחרו"; $("#up-c").value = ""; open("#m-up") };
 function compress(f, max = 2000, qlt = .85) {
@@ -305,9 +316,14 @@ function compress(f, max = 2000, qlt = .85) {
     const u = URL.createObjectURL(f), im = new Image();
     im.onload = () => { URL.revokeObjectURL(u); let w = im.width, h = im.height; if (w > max) { h = Math.round(h * max / w); w = max }
       const c = document.createElement("canvas"); c.width = w; c.height = h; c.getContext("2d").drawImage(im, 0, 0, w, h);
-      c.toBlob(b => b ? res(new File([b], f.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" })) : rej(), "image/jpeg", qlt) };
+      c.toBlob(b => b ? res(b) : rej(), "image/jpeg", qlt) };
     im.onerror = rej; im.src = u;
   });
+}
+async function cloudUpload(blob, name) {
+  const fd = new FormData(); fd.append("file", blob, name); fd.append("upload_preset", UPLOAD_PRESET);
+  const r = await fetch(`https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload`, { method: "POST", body: fd });
+  const d = await r.json(); if (!r.ok || !d.secure_url) throw new Error(d.error?.message || "upload"); return d.secure_url;
 }
 $("#up-go").onclick = async () => {
   const list = files; files = []; $("#m-up").classList.remove("on");
@@ -315,11 +331,11 @@ $("#up-go").onclick = async () => {
   for (let i = 0; i < list.length; i++) {
     toast(`מעלה ${i + 1} מתוך ${list.length}...`);
     try {
-      const { file_url } = await base44.integrations.Core.UploadFile({ file: await compress(list[i]) });
-      await base44.entities.GalleryImage.create({ url: file_url, caption: base || list[i].name.replace(/\.[^.]+$/, ""), category }); ok++;
+      const url = await cloudUpload(await compress(list[i]), list[i].name);
+      await db.ref("images").push({ url, caption: base || list[i].name.replace(/\.[^.]+$/, ""), likes: 0, category, timestamp: Date.now() }); ok++;
     } catch (e) { console.error(e); toast("שגיאה בהעלאת " + list[i].name) }
   }
-  toast(`הועלו ${ok} מתוך ${list.length}`); load();
+  toast(`הועלו ${ok} מתוך ${list.length}`);
 };
 
 /* qr */
