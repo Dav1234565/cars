@@ -1,0 +1,23 @@
+{
+  "name": "GalleryImage",
+  "type": "object",
+  "properties": {
+    "url": { "type": "string", "description": "Public image URL (from Core.UploadFile)" },
+    "caption": { "type": "string", "description": "Photo title / model name" },
+    "category": {
+      "type": "string",
+      "enum": ["SPORT", "LUXURY", "BIKES"],
+      "default": "SPORT",
+      "description": "Gallery category"
+    }
+  },
+  "required": ["url"],
+  // NOTE: RLS syntax written from memory of the Base44 docs, not verified.
+  // Check references/rls-examples.md in the base44-cli skill before pushing.
+  "rls": {
+    "read": {},
+    "create": { "user_condition": { "role": "admin" } },
+    "update": { "user_condition": { "role": "admin" } },
+    "delete": { "user_condition": { "role": "admin" } }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "GalleryLike",
+  "type": "object",
+  "properties": {
+    "image_id": { "type": "string", "description": "GalleryImage id" },
+    "voter": { "type": "string", "description": "Anonymous per-device id" }
+  },
+  "required": ["image_id", "voter"],
+  // NOTE: RLS unverified (see gallery-image.jsonc). Likes must be creatable/deletable by visitors.
+  "rls": {
+    "read": {},
+    "create": {},
+    "delete": {}
+  }
+}

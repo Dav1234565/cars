@@ -1,0 +1,8 @@
+{
+  "name": "David Cohen Gallery",
+  "description": "Car & motorcycle photography portfolio",
+  "visibility": "public",
+  "site": {
+    "outputDirectory": "./site"
+  }
+}
