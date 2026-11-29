@@ -177,7 +177,8 @@ footer button{color:var(--mute);margin-inline-start:16px}footer button:hover{col
 import { createClient } from "https://esm.sh/@base44/sdk";
 
 // After `npx base44 link --create`, copy the app id from base44/.app.jsonc
-const base44 = createClient({ appId: "YOUR_APP_ID" });
+const base44Id = "YOUR_APP_ID";
+const base44 = createClient({ appId: base44Id });
 const WA = "https://wa.me/972549495729?text=" + encodeURIComponent("אהלן דוד! 📸 אשמח לפרטים ומחירים לצילום.");
 const CATS = { SPORT: "ספורט", LUXURY: "יוקרה", BIKES: "אופנועים" };
 const $ = s => document.querySelector(s);
@@ -208,15 +209,20 @@ $("#more").onclick = () => { shown += 30; render() };
 /* data (Base44 entities) */
 $("#grid").innerHTML = '<div class="sk"></div>'.repeat(6);
 async function load() {
+  if (base44Id === "YOUR_APP_ID") { $("#grid").innerHTML = '<div class="empty">חסר App ID: החלף YOUR_APP_ID בקוד במזהה מתוך base44/.app.jsonc</div>'; return }
   try {
-    const [a, l] = await Promise.all([
-      base44.entities.GalleryImage.filter({}, "-created_date", 500),
-      base44.entities.GalleryLike.filter({}, "-created_date", 5000)
-    ]);
-    imgs = a; likeCount = new Map(); mine = new Map();
+    imgs = await base44.entities.GalleryImage.filter({}, "-created_date", 500);
+  } catch (e) {
+    console.error("GalleryImage load failed:", e);
+    $("#grid").innerHTML = '<div class="empty">שגיאה בטעינת הגלריה<br><small dir="ltr">' + String(e?.message || e).slice(0, 160).replace(/</g, "&lt;") + '</small></div>';
+    return;
+  }
+  likeCount = new Map(); mine = new Map();
+  try {
+    const l = await base44.entities.GalleryLike.filter({}, "-created_date", 5000);
     l.forEach(x => { likeCount.set(x.image_id, (likeCount.get(x.image_id) || 0) + 1); if (x.voter === voter) mine.set(x.image_id, x.id) });
-    render();
-  } catch (e) { console.error(e); $("#grid").innerHTML = '<div class="empty">שגיאה בטעינת הגלריה</div>' }
+  } catch (e) { console.warn("GalleryLike load failed (likes disabled):", e) }
+  render();
 }
 let lt; const reload = () => { clearTimeout(lt); lt = setTimeout(load, 300) };
 try { base44.entities.GalleryImage.subscribe(reload); base44.entities.GalleryLike.subscribe(reload) } catch { }
